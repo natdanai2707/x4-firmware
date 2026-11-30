@@ -12,6 +12,7 @@
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "activities/ActivityManager.h"
+#include "activities/games/SudokuActivity.h"
 #include "activities/study/CompoundActivity.h"
 #include "activities/study/StudySessionActivity.h"
 #include "components/UITheme.h"
@@ -51,6 +52,7 @@ constexpr Tile TILES[] = {
     {"Compound", "Daily brief", PixelCompoundIcon},
     {"IELTS", "Vocab", PixelVocabIcon},
     {"Chinese", "Hanzi", PixelChineseIcon},
+    {"Sudoku", "Puzzle", PixelSudokuIcon},
 };
 constexpr Tile TOOLS[] = {
     {"Browse files", nullptr, FolderIcon},
@@ -223,6 +225,9 @@ void LauncherActivity::openApp(const App app) {
     case App::Chinese:
       screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "chinese", "Chinese");
       break;
+    case App::Sudoku:
+      screen = makeUniqueNoThrow<SudokuActivity>(renderer, mappedInput);
+      break;
   }
   if (!screen) {
     LOG_ERR("HOME", "OOM: app screen");
@@ -301,8 +306,8 @@ void LauncherActivity::loop() {
   int next = selected;
   if (mappedInput.wasReleased(B::Right)) next = selected + 1;
   if (mappedInput.wasReleased(B::Left)) next = selected - 1;
-  if (mappedInput.wasReleased(B::Down)) next = selected + 1;
-  if (mappedInput.wasReleased(B::Up)) next = selected - 1;
+  if (mappedInput.wasReleased(B::Down)) next = selected == 0 ? 1 : selected + TILE_COLS;
+  if (mappedInput.wasReleased(B::Up)) next = selected <= TILE_COLS ? 0 : selected - TILE_COLS;
   if (next != selected && next >= first && next < APP_COUNT) {
     {
       RenderLock lock;
@@ -454,25 +459,30 @@ void LauncherActivity::render(RenderLock&&) {
   }
   y += contH + GAP;
 
-  // Apps: one row of tiles that fills the space left under the cards.
+  // Apps: a 2-column grid of tiles that fills the space left under the cards.
   const int tgap = 10;
-  const int tileW = (width - (TILE_COUNT - 1) * tgap) / TILE_COUNT;
-  const int tileH = std::max(110, std::min(TILE_ICON_MAX_H, h - m.buttonHintsHeight - GAP - y));
+  constexpr int COLS = TILE_COLS;
+  constexpr int ROWS = (TILE_COUNT + COLS - 1) / COLS;
+  const int tileW = (width - (COLS - 1) * tgap) / COLS;
+  const int tileH = std::max(
+      110, std::min(TILE_ICON_MAX_H / ROWS + 40, (h - m.buttonHintsHeight - GAP - y - (ROWS - 1) * tgap) / ROWS));
   // Largest whole pixel size that fits the tile, so the art stays crisp.
   const int tileTextH = renderer.getLineHeight(UI_10_FONT_ID);
   const int labelH = 10 + tileTextH + smallH;
   const int px = std::max(4, std::min({6, (tileW - 32) / 16, (tileH - labelH - 24) / 16}));
   const int iconSize = px * 16;
+  const int tileTop = y;
   for (int i = 0; i < TILE_COUNT; ++i) {
-    const int x = PAD + i * (tileW + tgap);
+    const int x = PAD + (i % COLS) * (tileW + tgap);
+    const int top = tileTop + (i / COLS) * (tileH + tgap);
     const bool sel = selected == i + 1;
-    renderer.drawRoundedRect(x, y, tileW, tileH, sel ? 3 : 2, 14, true);
-    int iy = y + (tileH - iconSize - labelH) / 2;
+    renderer.drawRoundedRect(x, top, tileW, tileH, sel ? 3 : 2, 14, true);
+    int iy = top + (tileH - iconSize - labelH) / 2;
     drawPixelIcon(renderer, TILES[i].icon, x + (tileW - iconSize) / 2, iy, px);
     iy += iconSize + 10;
     drawCentered(renderer, UI_10_FONT_ID, x, iy, tileW, tileTextH, TILES[i].label, true, EpdFontFamily::BOLD);
     drawCentered(renderer, SMALL_FONT_ID, x, iy + tileTextH, tileW, smallH, TILES[i].hint, true);
-    tileBoxes[i] = {x, y, x + tileW, y + tileH};
+    tileBoxes[i] = {x, top, x + tileW, top + tileH};
   }
 
   // Device drawer.
