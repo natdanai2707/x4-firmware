@@ -55,7 +55,7 @@ void StudyHubActivity::activateIndex(const int index) {
       screen = makeUniqueNoThrow<CompoundActivity>(renderer, mappedInput);
       break;
     case StudyModule::VOCAB:
-      screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "vocab", "IELTS / TOEFL");
+      screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "ielts", "IELTS");
       break;
     case StudyModule::CHINESE:
       screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "chinese", "Chinese");

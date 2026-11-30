@@ -63,11 +63,25 @@ Before the first flash: back up the stock firmware with
 
 ## Study decks
 
+Built-in decks: `data/study/ielts.tsv` (435 IELTS academic words) and
+`data/study/phrases.tsv` (161 spoken phrases in 21 situations) are compiled
+into the firmware by `python3 tools/study/embed_decks.py` (writes
+`src/study/EmbeddedDecks.h`). On Home the firmware writes them to `/study/`
+when missing or when the first line (`# ielts v1`) differs, so a WiFi update
+ships new cards. Add cards at the end only and bump the version line.
+Compound words stay in Compound; they are no longer added to the IELTS deck.
+The old `/study/vocab.tsv` is unused; its 20 starter words keep their
+progress in `ielts.srs`.
+
+Phrases app: topic list with a Practice card. Practice shows the Thai cue
+(`situation · meaning`), you say the English, then check.
+
 Copy decks to the SD card under `/study/`. Starters live in `data/study/`.
 
 | File | Deck |
 |---|---|
-| `/study/vocab.tsv` | IELTS / TOEFL |
+| `/study/ielts.tsv` | IELTS word bank (built in, written by the firmware) |
+| `/study/phrases.tsv` | Everyday English phrases (built in, written by the firmware) |
 | `/study/chinese.tsv` | Chinese |
 | `/study/font.ttf` | Chinese font for cards (copy `data/study/font.ttf`) |
 

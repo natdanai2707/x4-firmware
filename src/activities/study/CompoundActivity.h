@@ -14,8 +14,8 @@
 //
 // The Compound scheduled tasks publish each brief (EPUB and plain text .cb)
 // plus an index.txt to a feed URL. This screen syncs the .cb files over WiFi,
-// once a day by itself after 07:00 when a WiFi network is saved. Words from
-// new briefs join the IELTS deck.
+// once a day by itself after 07:00 when a WiFi network is saved. Its words stay
+// in the Words tab; the IELTS deck is a separate built-in word bank.
 //
 // Files live in the hidden /.crosspoint/compound/ and only the last 3 days are
 // kept. The feed url is built in; /.crosspoint/compound/feed.txt may override
@@ -57,7 +57,6 @@ class CompoundActivity final : public Activity {
   void runSync();
   void stopWifi();
   bool shouldAutoSync();
-  int addWordsToVocab(const std::vector<std::string>& briefPaths);
 
   std::vector<const Brief*> ofTab() const;  // newest first
   void setTab(Tab t);

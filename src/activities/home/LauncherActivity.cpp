@@ -14,6 +14,7 @@
 #include "activities/ActivityManager.h"
 #include "activities/games/SudokuActivity.h"
 #include "activities/study/CompoundActivity.h"
+#include "activities/study/PhrasesActivity.h"
 #include "activities/study/StudySessionActivity.h"
 #include "components/UITheme.h"
 #include "components/icons/blocks.h"
@@ -27,6 +28,7 @@
 #include "components/icons/transfer.h"
 #include "fontIds.h"
 #include "study/StudyDeck.h"
+#include "study/StudySeed.h"
 #include "util/BookProgress.h"
 
 namespace {
@@ -49,9 +51,8 @@ struct Tile {
 };
 // Indexed by App - 1 (the Continue card is drawn separately).
 constexpr Tile TILES[] = {
-    {"Compound", "Daily brief", PixelCompoundIcon},
-    {"IELTS", "Vocab", PixelVocabIcon},
-    {"Chinese", "Hanzi", PixelChineseIcon},
+    {"Compound", "Daily brief", PixelCompoundIcon}, {"IELTS", "Vocab", PixelVocabIcon},
+    {"Phrases", "Speaking", PixelPhrasesIcon},      {"Chinese", "Hanzi", PixelChineseIcon},
     {"Sudoku", "Puzzle", PixelSudokuIcon},
 };
 constexpr Tile TOOLS[] = {
@@ -99,6 +100,7 @@ void drawPixelIcon(const GfxRenderer& r, const uint8_t* bitmap, const int x, con
 
 std::string studyText(const StudyDeck::Summary& s) {
   if (s.reviews == 0 && s.fresh == 0) return "All done for today";
+  if (s.reviews == 0) return std::to_string(s.fresh) + " new";
   std::string t = std::to_string(s.reviews) + " review" + (s.reviews == 1 ? "" : "s");
   if (s.fresh > 0) t += ", " + std::to_string(s.fresh) + " new";
   return t;
@@ -141,10 +143,15 @@ void LauncherActivity::buildToday() {
   today.clear();
   const std::string iso = todayIso();
   // Study decks.
+  StudySeed::ensureDecks();
   StudyDeck::Summary sum;
-  if (StudyDeck::summary("vocab", sum)) {
+  if (StudyDeck::summary("ielts", sum)) {
     const int n = sum.reviews + sum.fresh;
     today.push_back({App::Vocab, TrainBookIcon, "IELTS", studyText(sum), n ? minutes(n) : "", n == 0});
+  }
+  if (StudyDeck::summary("phrases", sum)) {
+    const int n = sum.reviews + sum.fresh;
+    today.push_back({App::Phrases, TrainChatIcon, "PHRASES", studyText(sum), n ? minutes(n) : "", n == 0});
   }
   if (StudyDeck::summary("chinese", sum)) {
     const int n = sum.reviews + sum.fresh;
@@ -220,7 +227,10 @@ void LauncherActivity::openApp(const App app) {
       screen = makeUniqueNoThrow<CompoundActivity>(renderer, mappedInput);
       break;
     case App::Vocab:
-      screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "vocab", "IELTS / TOEFL");
+      screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "ielts", "IELTS");
+      break;
+    case App::Phrases:
+      screen = makeUniqueNoThrow<PhrasesActivity>(renderer, mappedInput);
       break;
     case App::Chinese:
       screen = makeUniqueNoThrow<StudySessionActivity>(renderer, mappedInput, "chinese", "Chinese");

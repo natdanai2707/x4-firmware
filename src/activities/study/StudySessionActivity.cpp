@@ -10,6 +10,7 @@
 
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "study/StudySeed.h"
 
 namespace {
 constexpr const char* ANSWER_LABELS[3] = {"Again", "Good", "Easy"};
@@ -17,6 +18,17 @@ constexpr int ANSWER_ZONE_HEIGHT = 76;
 constexpr int ANSWER_ZONE_GAP = 16;
 constexpr int PAD = 16;
 constexpr int ZONE_GAP = 10;
+
+// A front like "situation · meaning" (the Phrases deck) shows the situation as
+// a small line and the meaning large. Returns the situation, "" when none.
+std::string splitCue(std::string& front) {
+  static constexpr char SEP[] = " \xC2\xB7 ";
+  const size_t at = front.find(SEP);
+  if (at == std::string::npos) return "";
+  std::string situation = front.substr(0, at);
+  front = front.substr(at + sizeof(SEP) - 1);
+  return situation;
+}
 }  // namespace
 
 StudySessionActivity::StudySessionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string deckName,
@@ -27,6 +39,7 @@ StudySessionActivity::StudySessionActivity(GfxRenderer& renderer, MappedInputMan
 
 void StudySessionActivity::onEnter() {
   Activity::onEnter();
+  StudySeed::ensureDecks();
   if (!deck || !deck->load()) {
     phase = Phase::NoDeck;
     requestUpdate();
@@ -251,13 +264,17 @@ void StudySessionActivity::render(RenderLock&&) {
 void StudySessionActivity::renderFront(const int top, const int width) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int zoneTop = renderer.getScreenHeight() - metrics.buttonHintsHeight - ANSWER_ZONE_GAP - ANSWER_ZONE_HEIGHT;
-  const int fontId = fontFor(fields[0], true);
+  std::string front = fields[0];
+  const std::string situation = splitCue(front);
+  const int fontId = fontFor(front, true);
   // Built-in fonts look best bold; the study font has one regular face.
   const auto style = fontId == NOTOSANS_18_FONT_ID ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const int lineHeight = renderer.getLineHeight(fontId);
   const int smallH = renderer.getLineHeight(SMALL_FONT_ID);
-  const auto lines = renderer.wrappedText(fontId, fields[0].c_str(), width, 4);
-  const int blockH = smallH + 4 + 16 + static_cast<int>(lines.size()) * lineHeight;
+  const auto lines = renderer.wrappedText(fontId, front.c_str(), width, 4);
+  const int situationFont = fontFor(situation, false);
+  const int situationH = situation.empty() ? 0 : renderer.getLineHeight(situationFont) + 8;
+  const int blockH = smallH + 4 + 16 + situationH + static_cast<int>(lines.size()) * lineHeight;
   int y = top + (zoneTop - top - blockH) / 2;
   // NEW or REVIEW tag above the word.
   const bool isNew = position < queue.size() && srs::isNew(deck->states()[queue[position]]);
@@ -267,6 +284,10 @@ void StudySessionActivity::renderFront(const int top, const int width) {
   renderer.drawRoundedRect(tx, y, tw, smallH + 4, 2, 6, true);
   renderer.drawText(SMALL_FONT_ID, tx + 7, y + 2, tag, true, EpdFontFamily::BOLD);
   y += smallH + 4 + 16;
+  if (!situation.empty()) {
+    renderer.drawCenteredText(situationFont, y, situation.c_str(), true);
+    y += situationH;
+  }
   for (const auto& line : lines) {
     renderer.drawCenteredText(fontId, y, line.c_str(), true, style);
     y += lineHeight;
@@ -286,10 +307,17 @@ void StudySessionActivity::renderBack(const int top, const int width) {
   const int zoneTop = renderer.getScreenHeight() - metrics.buttonHintsHeight - ANSWER_ZONE_GAP - ANSWER_ZONE_HEIGHT;
 
   int y = top;
-  const int frontId = fontFor(fields[0], true);
+  std::string front = fields[0];
+  const std::string situation = splitCue(front);
+  if (!situation.empty()) {
+    const int sf = fontFor(situation, false);
+    renderer.drawText(sf, x, y, situation.c_str(), true);
+    y += renderer.getLineHeight(sf);
+  }
+  const int frontId = fontFor(front, true);
   const auto frontStyle = frontId == NOTOSANS_18_FONT_ID ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const int frontHeight = renderer.getLineHeight(frontId);
-  for (const auto& line : renderer.wrappedText(frontId, fields[0].c_str(), width, 2)) {
+  for (const auto& line : renderer.wrappedText(frontId, front.c_str(), width, 2)) {
     renderer.drawText(frontId, x, y, line.c_str(), true, frontStyle);
     y += frontHeight;
   }

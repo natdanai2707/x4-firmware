@@ -43,8 +43,6 @@ constexpr size_t MAX_CONFIG_BYTES = 1024;
 constexpr size_t MAX_INDEX_BYTES = 16 * 1024;
 constexpr size_t MAX_BRIEFS = 40;
 constexpr char LAST_SYNC_PATH[] = "/.crosspoint/compound/last_sync.txt";
-constexpr char VOCAB_PATH[] = "/study/vocab.tsv";
-constexpr size_t MAX_VOCAB_BYTES = 256 * 1024;
 constexpr size_t MAX_BRIEF_BYTES = 64 * 1024;
 // Morning briefs are published by about 06:55 Bangkok time.
 constexpr int AUTO_SYNC_HOUR = 7;
@@ -773,7 +771,6 @@ void CompoundActivity::runSync() {
 
   int added = 0;
   int failed = 0;
-  std::vector<std::string> newBriefs;
   bool indexOk = false;
   if (ESP.getFreeHeap() < HttpDownloader::MIN_TLS_FREE_HEAP ||
       ESP.getMaxAllocHeap() < HttpDownloader::MIN_TLS_MAX_ALLOC) {
@@ -798,7 +795,6 @@ void CompoundActivity::runSync() {
       if (Storage.exists(dest.c_str()) && !changed) continue;
       if (HttpDownloader::downloadToFile(feedUrl + cb, dest, nullptr, nullptr, "", "", headers) == HttpDownloader::OK) {
         ++added;
-        newBriefs.push_back(dest);
       } else {
         ++failed;
         LOG_ERR("COMPOUND", "Download failed: %s", entry.file.c_str());
@@ -810,9 +806,7 @@ void CompoundActivity::runSync() {
     LOG_ERR("COMPOUND", "Index download failed (HTTP %d)", HttpDownloader::lastStatus());
   }
   stopWifi();
-  int wordsAdded = 0;
   if (indexOk) {
-    wordsAdded = addWordsToVocab(newBriefs);
     const std::string today = localDate(nullptr);
     if (!today.empty()) Storage.writeFile(LAST_SYNC_PATH, String(today.c_str()));
   }
@@ -830,7 +824,6 @@ void CompoundActivity::runSync() {
       syncStatus = std::to_string(added) + " new, " + std::to_string(failed) + " failed";
     } else {
       syncStatus = added == 0 ? "Up to date" : std::to_string(added) + " new or updated briefs";
-      if (wordsAdded > 0) syncStatus += ", " + std::to_string(wordsAdded) + " words to IELTS";
     }
     layoutWords();
   }
@@ -842,54 +835,4 @@ void CompoundActivity::stopWifi() {
     WiFi.disconnect(false);
     WiFi.mode(WIFI_OFF);
   }
-}
-
-// Appends the Words of new briefs to the IELTS deck, skipping words already in
-// it. New cards go at the end so saved review progress still matches.
-int CompoundActivity::addWordsToVocab(const std::vector<std::string>& briefPaths) {
-  if (briefPaths.empty()) return 0;
-  std::string deck;
-  if (Storage.exists(VOCAB_PATH)) Storage.readFileToString("COMPOUND", VOCAB_PATH, MAX_VOCAB_BYTES, deck);
-  std::set<std::string> known;
-  size_t start = 0;
-  while (start < deck.size()) {
-    size_t end = deck.find('\n', start);
-    if (end == std::string::npos) end = deck.size();
-    const std::string line = deck.substr(start, end - start);
-    start = end + 1;
-    if (line.empty() || line[0] == '#') continue;
-    std::string front = trim(line.substr(0, line.find('\t')));
-    std::transform(front.begin(), front.end(), front.begin(), [](unsigned char c) { return std::tolower(c); });
-    known.insert(front);
-  }
-  std::string extra;
-  int count = 0;
-  const auto clean = [](std::string v) {
-    std::replace(v.begin(), v.end(), '\t', ' ');
-    std::replace(v.begin(), v.end(), '\n', ' ');
-    return v;
-  };
-  for (const auto& path : briefPaths) {
-    std::string text;
-    if (!Storage.readFileToString("COMPOUND", path, MAX_BRIEF_BYTES, text)) continue;
-    // Keep the parsed brief alive: a range-for over a member of a temporary dangles.
-    const auto brief = CompoundBrief::parse(text);
-    for (const auto& t : brief.terms) {
-      std::string key = trim(t.en);
-      std::transform(key.begin(), key.end(), key.begin(), [](unsigned char c) { return std::tolower(c); });
-      if (key.empty() || !known.insert(key).second) continue;
-      // word <TAB> meaning <TAB> example <TAB> Thai
-      extra += clean(t.en) + "\t" + clean(t.explain) + "\t" + clean(t.example) + "\t" + clean(t.th) + "\n";
-      ++count;
-    }
-  }
-  if (count == 0) return 0;
-  if (!deck.empty() && deck.back() != '\n') deck += '\n';
-  deck += extra;
-  Storage.ensureDirectoryExists("/study");
-  if (!Storage.writeFile(VOCAB_PATH, String(deck.c_str()))) {
-    LOG_ERR("COMPOUND", "Could not update %s", VOCAB_PATH);
-    return 0;
-  }
-  return count;
 }
