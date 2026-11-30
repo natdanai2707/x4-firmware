@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <string>
 
 #include "MappedInputManager.h"
@@ -36,12 +37,10 @@ struct SaveData {
   uint8_t version;
   uint8_t level;
   uint8_t solved;
-  uint8_t reserved;
   uint32_t seconds;
   uint8_t givens[sudoku::CELLS];
   uint8_t solution[sudoku::CELLS];
   uint8_t values[sudoku::CELLS];
-  uint8_t pad;
   uint16_t notes[sudoku::CELLS];
 };
 
@@ -238,9 +237,7 @@ void SudokuActivity::checkSolved() {
 }
 
 int SudokuActivity::placedCount(const int digit) const {
-  int n = 0;
-  for (const uint8_t v : values) n += v == digit ? 1 : 0;
-  return n;
+  return static_cast<int>(std::count(std::begin(values), std::end(values), digit));
 }
 
 // ---- Input ----
