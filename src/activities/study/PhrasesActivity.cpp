@@ -260,9 +260,8 @@ void PhrasesActivity::loop() {
     if (tapped) {
       if (practiceBox.has(x, y)) return startPractice();
       const int rows = listRowsPerPage();
-      for (size_t i = 0; i < rowBoxes.size(); ++i) {
-        if (rowBoxes[i].has(x, y)) return openTopic(listPage * rows + static_cast<int>(i));
-      }
+      const auto hit = std::find_if(rowBoxes.begin(), rowBoxes.end(), [x, y](const Box& b) { return b.has(x, y); });
+      if (hit != rowBoxes.end()) return openTopic(listPage * rows + static_cast<int>(hit - rowBoxes.begin()));
       if (y >= footTop()) {
         if (x < w / 2) return setPage(listPage - 1);
         return setPage(listPage + 1);
