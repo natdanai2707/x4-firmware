@@ -271,7 +271,7 @@ void StudySessionActivity::renderFront(const int top, const int width) {
   const auto style = fontId == NOTOSANS_18_FONT_ID ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const int lineHeight = renderer.getLineHeight(fontId);
   const int smallH = renderer.getLineHeight(SMALL_FONT_ID);
-  const auto lines = renderer.wrappedText(fontId, front.c_str(), width, 4);
+  const auto lines = renderer.wrappedText(fontId, front.c_str(), width, 4, style);
   const int situationFont = fontFor(situation, false);
   const int situationH = situation.empty() ? 0 : renderer.getLineHeight(situationFont) + 8;
   const int blockH = smallH + 4 + 16 + situationH + static_cast<int>(lines.size()) * lineHeight;
@@ -317,7 +317,7 @@ void StudySessionActivity::renderBack(const int top, const int width) {
   const int frontId = fontFor(front, true);
   const auto frontStyle = frontId == NOTOSANS_18_FONT_ID ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR;
   const int frontHeight = renderer.getLineHeight(frontId);
-  for (const auto& line : renderer.wrappedText(frontId, front.c_str(), width, 2)) {
+  for (const auto& line : renderer.wrappedText(frontId, front.c_str(), width, 2, frontStyle)) {
     renderer.drawText(frontId, x, y, line.c_str(), true, frontStyle);
     y += frontHeight;
   }
@@ -332,7 +332,7 @@ void StudySessionActivity::renderBack(const int top, const int width) {
     const auto style = fontId != UI_12_FONT_ID ? EpdFontFamily::REGULAR
                        : f == 1                ? EpdFontFamily::BOLD
                                                : EpdFontFamily::ITALIC;
-    for (const auto& line : renderer.wrappedText(fontId, fields[f].c_str(), width, 6)) {
+    for (const auto& line : renderer.wrappedText(fontId, fields[f].c_str(), width, 6, style)) {
       if (y + lineHeight > zoneTop - 12) break;
       renderer.drawText(fontId, x, y, line.c_str(), true, style);
       y += lineHeight;

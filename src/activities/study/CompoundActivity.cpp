@@ -630,8 +630,12 @@ void CompoundActivity::renderFeed(int y) {
     const bool news = tab != Tab::Ideas;
     renderer.drawText(UI_12_FONT_ID, pad, y + GAP, news ? "No brief yet" : "No idea brief yet", true,
                       EpdFontFamily::BOLD);
-    renderer.drawText(UI_12_FONT_ID, pad, y + GAP + renderer.getLineHeight(UI_12_FONT_ID),
-                      "A new brief arrives every morning. Tap the sync status above.");
+    int ly = y + GAP + renderer.getLineHeight(UI_12_FONT_ID);
+    for (const auto& l : renderer.wrappedText(
+             UI_12_FONT_ID, "A new brief arrives every morning. Tap the sync status above.", width, 3)) {
+      renderer.drawText(UI_12_FONT_ID, pad, ly, l.c_str());
+      ly += renderer.getLineHeight(UI_12_FONT_ID);
+    }
     return;
   }
   size_t next = 0;
@@ -817,13 +821,12 @@ void CompoundActivity::runSync() {
     loadBriefs();
     if (!indexOk) {
       const int status = HttpDownloader::lastStatus();
-      syncStatus = status == 401 || status == 403 || status == 404
-                       ? "Feed refused (HTTP " + std::to_string(status) + "): check url and token"
-                       : "Sync failed: no connection to the feed";
+      syncStatus = status == 401 || status == 403 || status == 404 ? "Feed refused (" + std::to_string(status) + ")"
+                                                                   : "Sync failed";
     } else if (failed > 0) {
       syncStatus = std::to_string(added) + " new, " + std::to_string(failed) + " failed";
     } else {
-      syncStatus = added == 0 ? "Up to date" : std::to_string(added) + " new or updated briefs";
+      syncStatus = added == 0 ? "Up to date" : std::to_string(added) + " updated";
     }
     layoutWords();
   }
