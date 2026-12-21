@@ -11,6 +11,7 @@
 #include "components/UITheme.h"
 #include "components/icons/trainIcons.h"
 #include "fontIds.h"
+#include "study/DailyPlan.h"
 
 namespace {
 constexpr size_t MAX_BRIEF_BYTES = 64 * 1024;
@@ -27,8 +28,9 @@ std::string longDate(const std::string& iso) {
 }
 }  // namespace
 
-CompoundBriefActivity::CompoundBriefActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path)
-    : Activity("CompoundBrief", renderer, mappedInput), path(std::move(path)) {}
+CompoundBriefActivity::CompoundBriefActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path,
+                                             const bool planStep)
+    : Activity("CompoundBrief", renderer, mappedInput), path(std::move(path)), planStep(planStep) {}
 
 void CompoundBriefActivity::onEnter() {
   Activity::onEnter();
@@ -54,6 +56,8 @@ void CompoundBriefActivity::onEnter() {
   thaiFont = makeUniqueNoThrow<StudyFont>(renderer, StudyFont::Script::Thai);
   if (thaiFont && !thaiFont->load()) thaiFont.reset();
   layout();
+  if (loaded && planStep) DailyPlan::noteBrief(path);
+  noteProgress();
   requestUpdate();
 }
 
@@ -189,7 +193,22 @@ void CompoundBriefActivity::setPage(const int p) {
     RenderLock lock;
     page = p;
   }
+  noteProgress();
   requestUpdate();
+}
+
+// Reaching the last page finishes the Compound step of the daily plan, also
+// when the brief was opened from the Compound app.
+void CompoundBriefActivity::noteProgress() {
+  if (loaded && page + 1 >= static_cast<int>(pageStarts.size())) DailyPlan::markDone(DailyPlan::Slot::Compound);
+}
+
+void CompoundBriefActivity::nextPage() {
+  if (planStep && page + 1 >= static_cast<int>(pageStarts.size())) {
+    finish();
+    return;
+  }
+  setPage(page + 1);
 }
 
 void CompoundBriefActivity::loop() {
@@ -220,7 +239,7 @@ void CompoundBriefActivity::loop() {
   }
   if (mappedInput.wasReleased(B::Down) || mappedInput.wasReleased(B::Right) ||
       mappedInput.wasReleased(B::PageForward)) {
-    return setPage(page + 1);
+    return nextPage();
   }
   if (mappedInput.wasReleased(B::Up) || mappedInput.wasReleased(B::Left) || mappedInput.wasReleased(B::PageBack)) {
     return setPage(page - 1);
@@ -242,11 +261,15 @@ void CompoundBriefActivity::loop() {
       // Footer: the arrows at each end, or a spot on the progress bar.
       const int w = renderer.getScreenWidth();
       if (x < 60) return setPage(page - 1);
-      if (x > w - 60) return setPage(page + 1);
+      if (x > w - 60) return nextPage();
       const int count = static_cast<int>(pageStarts.size());
       return setPage(std::min(count - 1, std::max(0, (x - 60) * count / std::max(1, w - 120))));
     }
-    setPage(x >= renderer.getScreenWidth() / 2 ? page + 1 : page - 1);
+    if (x >= renderer.getScreenWidth() / 2) {
+      nextPage();
+    } else {
+      setPage(page - 1);
+    }
   }
 }
 
@@ -279,7 +302,15 @@ void CompoundBriefActivity::render(RenderLock&&) {
     const int icon = 24;
     renderer.drawLine(0, ft, w - 1, ft, 2, true);
     renderer.drawIcon(TrainChevLIcon, pad - 4, ft + (FOOT_H - icon) / 2, icon);
-    renderer.drawIcon(TrainChevRIcon, w - pad - icon + 4, ft + (FOOT_H - icon) / 2, icon);
+    if (planStep && page + 1 >= static_cast<int>(pageStarts.size())) {
+      // Last page of the plan's brief: a check mark closes it.
+      const int cx = w - pad - icon + 4;
+      const int cy = ft + FOOT_H / 2;
+      renderer.drawLine(cx + 2, cy, cx + 9, cy + 7, 4, true);
+      renderer.drawLine(cx + 9, cy + 7, cx + 22, cy - 8, 4, true);
+    } else {
+      renderer.drawIcon(TrainChevRIcon, w - pad - icon + 4, ft + (FOOT_H - icon) / 2, icon);
+    }
     const int count = std::max<int>(1, pageStarts.size());
     const std::string pg = std::to_string(page + 1) + " / " + std::to_string(count);
     const int pw = renderer.getTextWidth(SMALL_FONT_ID, pg.c_str(), EpdFontFamily::BOLD);
@@ -344,8 +375,9 @@ void CompoundBriefActivity::render(RenderLock&&) {
     }
   }
 
-  const auto labels =
-      mappedInput.mapLabels(tr(STR_BACK), loaded ? (showThai ? "Hide Thai" : "Show Thai") : "OK", "Prev", "Next");
+  const bool lastPlanPage = planStep && loaded && page + 1 >= static_cast<int>(pageStarts.size());
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), loaded ? (showThai ? "Hide Thai" : "Show Thai") : "OK",
+                                            "Prev", lastPlanPage ? "Done" : "Next");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }

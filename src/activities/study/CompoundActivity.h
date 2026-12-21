@@ -23,7 +23,9 @@
 //   token=<optional GitHub token for a private repo>
 class CompoundActivity final : public Activity {
  public:
-  explicit CompoundActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  // As a step of the daily plan the screen closes after a successful sync, and
+  // the plan opens the new brief.
+  explicit CompoundActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, bool planStep = false);
 
   void onEnter() override;
   void onExit() override;
@@ -32,6 +34,7 @@ class CompoundActivity final : public Activity {
   bool preventAutoSleep() override { return syncing; }
 
  private:
+  const bool planStep;
   struct IndexEntry {
     std::string file;
     std::string date;

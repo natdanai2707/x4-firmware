@@ -32,10 +32,12 @@ std::string splitCue(std::string& front) {
 }  // namespace
 
 StudySessionActivity::StudySessionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string deckName,
-                                           std::string title)
+                                           std::string title, const std::optional<DailyPlan::Slot> planSlot)
     : Activity("StudySession", renderer, mappedInput),
-      deck(makeUniqueNoThrow<StudyDeck>(std::move(deckName))),
-      title(std::move(title)) {}
+      deck(makeUniqueNoThrow<StudyDeck>(deckName)),
+      deckName(std::move(deckName)),
+      title(std::move(title)),
+      planSlot(planSlot) {}
 
 void StudySessionActivity::onEnter() {
   Activity::onEnter();
@@ -56,11 +58,17 @@ void StudySessionActivity::onEnter() {
     LOG_INF("STUDY", "Clock not set, using day %u", static_cast<unsigned>(today));
   }
 
-  queue = srs::planSession(deck->states(), today, srs::SessionLimits{}, deck->newIntroducedOn(today));
+  const auto limits = planSlot ? DailyPlan::limitsFor(deckName, *planSlot) : srs::SessionLimits{};
+  queue = srs::planSession(deck->states(), today, limits, deck->newIntroducedOn(today));
   plannedCount = queue.size();
   for (const uint16_t i : queue) (srs::isNew(deck->states()[i]) ? newCount : dueCount)++;
   if (queue.empty()) {
     phase = Phase::NothingDue;
+    if (planSlot) {
+      DailyPlan::markDone(*planSlot, deckName);
+      finish();
+      return;
+    }
   } else {
     phase = Phase::Front;
     loadCurrentCard();
@@ -107,7 +115,10 @@ void StudySessionActivity::answer(const srs::Grade grade) {
   const bool wasNew = srs::isNew(state);
   state = srs::review(state, grade, today);
   if (wasNew) deck->noteNewIntroduced(today);
-  if (position < plannedCount) ++reviewed;  // count each planned card once
+  if (position < plannedCount) {  // count each planned card once
+    ++reviewed;
+    if (planSlot) DailyPlan::noteCard(*planSlot, deckName);
+  }
   graded[static_cast<int>(grade)]++;
   if (grade == srs::Grade::Again) queue.push_back(index);
   deck->save();
@@ -115,6 +126,12 @@ void StudySessionActivity::answer(const srs::Grade grade) {
   ++position;
   if (position >= queue.size()) {
     phase = Phase::Done;
+    if (planSlot) {
+      // The plan shows its own summary.
+      DailyPlan::markDone(*planSlot, deckName);
+      finish();
+      return;
+    }
   } else {
     phase = Phase::Front;
     loadCurrentCard();

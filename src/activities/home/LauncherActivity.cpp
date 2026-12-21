@@ -16,19 +16,16 @@
 #include "activities/study/CompoundActivity.h"
 #include "activities/study/PhrasesActivity.h"
 #include "activities/study/StudySessionActivity.h"
+#include "activities/study/TodayActivity.h"
+#include "components/PlanUi.h"
 #include "components/UITheme.h"
-#include "components/icons/blocks.h"
-#include "components/icons/bookmark.h"
 #include "components/icons/folder.h"
 #include "components/icons/library.h"
 #include "components/icons/pixelAppIcons.h"
-#include "components/icons/recent.h"
 #include "components/icons/settings2.h"
 #include "components/icons/trainIcons.h"
 #include "components/icons/transfer.h"
 #include "fontIds.h"
-#include "study/StudyDeck.h"
-#include "study/StudySeed.h"
 #include "util/BookProgress.h"
 
 namespace {
@@ -36,24 +33,21 @@ constexpr int PAD = 16;
 constexpr int GAP = 12;
 constexpr int ICON = 32;  // drawer icons
 constexpr int SMALL_ICON = 24;
-constexpr int TILE_ICON = 64;  // 8-bit app icons: 16x16 pixel art stored at 4x
-constexpr int TILE_ICON_MAX_H = 280;
 constexpr int EDGE = 40;  // right-edge band that starts the drawer swipe
 constexpr int DRAWER_ROW = 68;
-constexpr int ROW_H = 52;  // Today card lines
 constexpr const char* WEEKDAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
 constexpr const char* MONTHS[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
 
 struct Tile {
   const char* label;
-  const char* hint;
+  const char* hint;  // device menu only
   const uint8_t* icon;
 };
 // Indexed by App - 1 (the Continue card is drawn separately).
 constexpr Tile TILES[] = {
-    {"Compound", "Daily brief", PixelCompoundIcon}, {"IELTS", "Vocab", PixelVocabIcon},
-    {"Phrases", "Speaking", PixelPhrasesIcon},      {"Chinese", "Hanzi", PixelChineseIcon},
-    {"Sudoku", "Puzzle", PixelSudokuIcon},
+    {"Compound", nullptr, PixelCompoundIcon}, {"IELTS", nullptr, PixelVocabIcon},
+    {"Phrases", nullptr, PixelPhrasesIcon},   {"Chinese", nullptr, PixelChineseIcon},
+    {"Sudoku", nullptr, PixelSudokuIcon},
 };
 constexpr Tile TOOLS[] = {
     {"Browse files", nullptr, FolderIcon},
@@ -84,40 +78,6 @@ void drawCentered(const GfxRenderer& r, int font, int x, int y, int w, int h, co
   r.drawText(font, x + (w - tw) / 2, y + (h - r.getLineHeight(font)) / 2, text, black, style);
 }
 
-// Draws a 64px pixel-art icon at `px` pixels per art pixel (4 = native size).
-// Samples one bit per 4x4 block, with the same orientation as drawIcon.
-void drawPixelIcon(const GfxRenderer& r, const uint8_t* bitmap, const int x, const int y, const int px) {
-  constexpr int ART = TILE_ICON / 4;
-  constexpr int ROW_BYTES = TILE_ICON / 8;
-  for (int row = 0; row < ART; ++row) {
-    for (int col = 0; col < ART; ++col) {
-      const int bitCol = col * 4;
-      const uint8_t byte = bitmap[row * 4 * ROW_BYTES + (bitCol >> 3)];
-      if (((byte >> (7 - (bitCol & 7))) & 1) == 0) r.fillRect(x + (ART - 1 - row) * px, y + col * px, px, px);
-    }
-  }
-}
-
-std::string studyText(const StudyDeck::Summary& s) {
-  if (s.reviews == 0 && s.fresh == 0) return "All done for today";
-  if (s.reviews == 0) return std::to_string(s.fresh) + " new";
-  std::string t = std::to_string(s.reviews) + " review" + (s.reviews == 1 ? "" : "s");
-  if (s.fresh > 0) t += ", " + std::to_string(s.fresh) + " new";
-  return t;
-}
-
-// Local date as YYYY-MM-DD, or "" while the clock is unset.
-std::string todayIso() {
-  const time_t now = time(nullptr);
-  if (now < 1577836800) return "";
-  struct tm t{};
-  localtime_r(&now, &t);
-  char buf[11];
-  strftime(buf, sizeof(buf), "%Y-%m-%d", &t);
-  return buf;
-}
-
-std::string minutes(const int cards) { return "~" + std::to_string(std::max(1, (cards * 25 + 59) / 60)) + " min"; }
 }  // namespace
 
 LauncherActivity::LauncherActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -133,61 +93,49 @@ void LauncherActivity::onEnter() {
     bookAuthor = b.author;
     break;
   }
-  selected = bookPath.empty() ? 1 : 0;
   bookPercent = bookPath.empty() ? -1 : loadBookProgress(bookPath);
   buildToday();
+  selected = firstFocus();
   requestUpdate();
 }
 
 void LauncherActivity::buildToday() {
-  today.clear();
-  const std::string iso = todayIso();
-  // Study decks.
-  StudySeed::ensureDecks();
-  StudyDeck::Summary sum;
-  if (StudyDeck::summary("ielts", sum)) {
-    const int n = sum.reviews + sum.fresh;
-    today.push_back({App::Vocab, TrainBookIcon, "IELTS", studyText(sum), n ? minutes(n) : "", n == 0});
+  today = DailyPlan::build();
+  week = DailyPlan::week();
+}
+
+bool LauncherActivity::planOpen() const {
+  return std::any_of(today.begin(), today.end(), [](const DailyPlan::Step& s) { return !s.done; });
+}
+
+int LauncherActivity::firstFocus() const {
+  if (planOpen()) return START;
+  return bookPath.empty() ? 1 : 0;
+}
+
+// Start, the book, then the apps; entries that are not shown are skipped.
+void LauncherActivity::moveFocus(const int delta) {
+  int next = selected + delta;
+  if (next == 0 && bookPath.empty()) next += delta;
+  if (next < firstFocus() || next >= APP_COUNT) return;
+  {
+    RenderLock lock;
+    selected = next;
   }
-  if (StudyDeck::summary("phrases", sum)) {
-    const int n = sum.reviews + sum.fresh;
-    today.push_back({App::Phrases, TrainChatIcon, "PHRASES", studyText(sum), n ? minutes(n) : "", n == 0});
+  requestUpdate();
+}
+
+void LauncherActivity::startPlan(const std::optional<DailyPlan::Slot> first) {
+  auto screen = makeUniqueNoThrow<TodayActivity>(renderer, mappedInput, bookPath, first);
+  if (!screen) {
+    LOG_ERR("HOME", "OOM: today screen");
+    return;
   }
-  if (StudyDeck::summary("chinese", sum)) {
-    const int n = sum.reviews + sum.fresh;
-    today.push_back({App::Chinese, TrainHanziIcon, "CHINESE", studyText(sum), n ? minutes(n) : "", n == 0});
-  }
-  // Compound: today's markets brief, read or not.
-  std::string index;
-  if (!iso.empty() && Storage.exists("/.crosspoint/compound/index.txt") &&
-      Storage.readFileToString("HOME", "/.crosspoint/compound/index.txt", 8192, index)) {
-    size_t start = 0;
-    while (start < index.size()) {
-      size_t end = index.find('\n', start);
-      if (end == std::string::npos) end = index.size();
-      const std::string line = index.substr(start, end - start);
-      start = end + 1;
-      // file \t type \t date \t title
-      const size_t a = line.find('\t');
-      const size_t b = a == std::string::npos ? a : line.find('\t', a + 1);
-      const size_t c = b == std::string::npos ? b : line.find('\t', b + 1);
-      const size_t d = c == std::string::npos ? c : line.find('\t', c + 1);
-      if (d == std::string::npos || line.compare(a + 1, b - a - 1, "news") != 0 ||
-          line.compare(b + 1, c - b - 1, iso) != 0) {
-        continue;
-      }
-      const std::string file = line.substr(0, a);
-      const std::string cb = file.substr(0, file.find_last_of('.')) + ".cb";
-      std::string read;
-      if (Storage.exists("/.crosspoint/compound/read.txt")) {
-        Storage.readFileToString("HOME", "/.crosspoint/compound/read.txt", 2048, read);
-      }
-      const bool done = read.find(cb + "\n") != std::string::npos;
-      today.push_back(
-          {App::Compound, TrainChartIcon, "COMPOUND", line.substr(c + 1, d - c - 1), done ? "Read" : "5 min", done});
-      break;
-    }
-  }
+  startActivityForResult(std::move(screen), [this](const ActivityResult&) {
+    buildToday();
+    selected = firstFocus();
+    requestUpdate();
+  });
 }
 
 int LauncherActivity::drawerLeft() const { return renderer.getScreenWidth() / 4; }
@@ -247,6 +195,7 @@ void LauncherActivity::openApp(const App app) {
   startActivityForResult(std::move(screen), [this](const ActivityResult&) {
     bookPercent = bookPath.empty() ? -1 : loadBookProgress(bookPath);
     buildToday();
+    if (selected == START && !planOpen()) selected = firstFocus();
     requestUpdate();
   });
 }
@@ -312,27 +261,22 @@ void LauncherActivity::loop() {
     return;
   }
 
-  const int first = bookPath.empty() ? 1 : 0;
-  int next = selected;
-  if (mappedInput.wasReleased(B::Right)) next = selected + 1;
-  if (mappedInput.wasReleased(B::Left)) next = selected - 1;
-  if (mappedInput.wasReleased(B::Down)) next = selected == 0 ? 1 : selected + TILE_COLS;
-  if (mappedInput.wasReleased(B::Up)) next = selected <= TILE_COLS ? 0 : selected - TILE_COLS;
-  if (next != selected && next >= first && next < APP_COUNT) {
-    {
-      RenderLock lock;
-      selected = next;
-    }
-    return requestUpdate();
+  if (mappedInput.wasReleased(B::Right)) return moveFocus(1);
+  if (mappedInput.wasReleased(B::Left)) return moveFocus(-1);
+  if (mappedInput.wasReleased(B::Down) && selected < 1) return moveFocus(1);
+  if (mappedInput.wasReleased(B::Up)) return moveFocus(selected >= 1 ? -selected : -1);
+  if (mappedInput.wasReleased(B::Confirm)) {
+    if (selected == START) return startPlan();
+    return openApp(static_cast<App>(selected));
   }
-  if (mappedInput.wasReleased(B::Confirm)) return openApp(static_cast<App>(selected));
 
   int x = 0;
   int y = 0;
   if (mappedInput.wasScreenTapped(x, y)) {
     if (menuBox.has(x, y)) return setDrawer(true);
+    if (startBox.has(x, y)) return startPlan();
     for (size_t i = 0; i < rowBoxes.size() && i < today.size(); ++i) {
-      if (rowBoxes[i].has(x, y)) return openApp(today[i].app);
+      if (rowBoxes[i].has(x, y) && !today[i].done) return startPlan(today[i].slot);
     }
     const int t = tileAt(x, y);
     if (t > 0 || (t == 0 && !bookPath.empty())) openApp(static_cast<App>(t));
@@ -349,150 +293,122 @@ void LauncherActivity::render(RenderLock&&) {
   const int bodyH = renderer.getLineHeight(UI_12_FONT_ID);
   const int bigH = renderer.getLineHeight(NOTOSANS_18_FONT_ID);
 
-  // Date as the header title; battery sits on the right as usual.
+  // Date and time as the header title; battery sits on the right as usual.
   std::string date;
-  std::string clock;
   const time_t now = time(nullptr);
   if (now > 1577836800) {
     struct tm t{};
     localtime_r(&now, &t);
-    date = std::string(WEEKDAYS[t.tm_wday]) + " " + std::to_string(t.tm_mday) + " " + MONTHS[t.tm_mon];
     char buf[24];
     snprintf(buf, sizeof(buf), "%02d:%02d", t.tm_hour, t.tm_min);
-    clock = buf;
+    date = std::string(WEEKDAYS[t.tm_wday]) + " " + std::to_string(t.tm_mday) + " " + MONTHS[t.tm_mon] + "   " + buf;
   }
   GUI.drawHeader(renderer, Rect{0, m.topPadding, w, m.headerHeight}, date.empty() ? "Home" : date.c_str(), nullptr,
                  false);
 
-  // Clock and the menu button.
-  int y = m.topPadding + m.headerHeight + 4;
-  const int clockRow = 56;
-  if (!clock.empty()) {
-    renderer.drawText(NOTOSANS_18_FONT_ID, PAD, y + (clockRow - bigH) / 2, clock.c_str(), true, EpdFontFamily::BOLD);
-  }
+  // This week's days and the menu button.
+  int y = m.topPadding + m.headerHeight + 6;
   const int mb = 48;
-  menuBox = {w - PAD - mb, y + (clockRow - mb) / 2, w - PAD + 4, y + (clockRow + mb) / 2};
+  menuBox = {w - PAD - mb, y, w - PAD + 4, y + mb};
   renderer.drawRoundedRect(menuBox.x0, menuBox.y0, mb, mb, 2, 12, true);
   renderer.drawIcon(TrainMenuIcon, menuBox.x0 + (mb - SMALL_ICON) / 2, menuBox.y0 + (mb - SMALL_ICON) / 2, SMALL_ICON);
   menuBox.x0 -= 8;
-  y += clockRow + 6;
+  if (week.known) plan_ui::drawWeek(renderer, week, PAD + 4, y + (mb - plan_ui::WEEK_H) / 2, width - mb - 20);
+  y += mb + 12;
 
-  // Today: what each app wants from you today.
+  // Today: the steps of the plan and one button, or a line once it is done.
   rowBoxes.clear();
-  if (!today.empty()) {
-    const int doneCount =
-        static_cast<int>(std::count_if(today.begin(), today.end(), [](const TodayRow& r) { return r.done; }));
-    const int headH = bodyH + 16;
-    const int cardH = headH + static_cast<int>(today.size()) * ROW_H + 6;
-    renderer.drawRoundedRect(PAD, y, width, cardH, 2, 16, true);
-    renderer.drawText(UI_12_FONT_ID, PAD + 16, y + 10, "Today", true, EpdFontFamily::BOLD);
-    const std::string done = std::to_string(doneCount) + " of " + std::to_string(today.size()) + " done";
+  startBox = {};
+  const bool open = planOpen();
+  if (open) {
+    const int left = static_cast<int>(std::count_if(today.begin(), today.end(), [](const auto& s) { return !s.done; }));
+    const bool started = left < static_cast<int>(today.size());
+    constexpr int IN = 16;
+    constexpr int START_H = 60;
+    const int headH = bodyH + 20;
+    const int cardH = headH + static_cast<int>(today.size()) * plan_ui::STEP_H + 4 + START_H + IN;
+    renderer.drawRoundedRect(PAD, y, width, cardH, selected == START ? 3 : 2, 18, true);
+    renderer.drawText(UI_12_FONT_ID, PAD + IN, y + 11, "Today", true, EpdFontFamily::BOLD);
+    const std::string remaining = std::to_string(left * 5) + (started ? " min left" : " min");
     renderer.drawText(SMALL_FONT_ID,
-                      w - PAD - 16 - renderer.getTextWidth(SMALL_FONT_ID, done.c_str(), EpdFontFamily::BOLD),
-                      y + 10 + bodyH - smallH - 2, done.c_str(), true, EpdFontFamily::BOLD);
+                      w - PAD - IN - renderer.getTextWidth(SMALL_FONT_ID, remaining.c_str(), EpdFontFamily::BOLD),
+                      y + 11 + bodyH - smallH - 2, remaining.c_str(), true, EpdFontFamily::BOLD);
     int ry = y + headH;
-    for (const auto& r : today) {
-      renderer.drawLine(PAD + 12, ry, w - PAD - 12, ry, true);
-      const int box = 36;
-      const int bx = PAD + 14;
-      const int by = ry + (ROW_H - box) / 2;
-      if (r.done) {
-        renderer.fillRoundedRect(bx, by, box, box, 10, Color::Black);
-        const int c = bx + box / 2, mid = by + box / 2;
-        renderer.drawLine(c - 8, mid, c - 2, mid + 6, 3, false);
-        renderer.drawLine(c - 2, mid + 6, c + 9, mid - 7, 3, false);
-      } else {
-        renderer.drawRoundedRect(bx, by, box, box, 2, 10, true);
-        renderer.drawIcon(r.icon, bx + (box - SMALL_ICON) / 2, by + (box - SMALL_ICON) / 2, SMALL_ICON);
-      }
-      const int metaW = r.meta.empty() ? 0 : renderer.getTextWidth(SMALL_FONT_ID, r.meta.c_str(), EpdFontFamily::BOLD);
-      const int tx = bx + box + 12;
-      const int right = w - PAD - 16 - (r.done ? 0 : SMALL_ICON + 4);
-      const int tw = right - tx - (metaW ? metaW + 10 : 0);
-      const int top = ry + (ROW_H - smallH - bodyH) / 2;
-      renderer.drawText(SMALL_FONT_ID, tx, top, r.label.c_str(), true, EpdFontFamily::BOLD);
-      const auto style = r.done ? EpdFontFamily::REGULAR : EpdFontFamily::BOLD;
-      const std::string fit = renderer.truncatedText(UI_12_FONT_ID, r.text.c_str(), tw, style);
-      renderer.drawText(UI_12_FONT_ID, tx, top + smallH, fit.c_str(), true, style);
-      if (r.done) {
-        const int lw = renderer.getTextWidth(UI_12_FONT_ID, fit.c_str(), style);
-        renderer.drawLine(tx, top + smallH + bodyH / 2 + 1, tx + lw, top + smallH + bodyH / 2 + 1, 2, true);
-      }
-      if (metaW) {
-        renderer.drawText(SMALL_FONT_ID, right - metaW, ry + (ROW_H - smallH) / 2, r.meta.c_str(), true,
-                          EpdFontFamily::BOLD);
-      }
-      if (!r.done) {
-        renderer.drawIcon(TrainChevRIcon, w - PAD - 12 - SMALL_ICON, ry + (ROW_H - SMALL_ICON) / 2, SMALL_ICON);
-      }
-      rowBoxes.push_back({PAD, ry, w - PAD, ry + ROW_H});
-      ry += ROW_H;
+    for (const auto& s : today) {
+      plan_ui::drawStep(renderer, s, PAD + IN, ry, width - 2 * IN);
+      rowBoxes.push_back({PAD, ry, w - PAD, ry + plan_ui::STEP_H});
+      ry += plan_ui::STEP_H;
     }
+    ry += 4;
+    const auto next = std::find_if(today.begin(), today.end(), [](const auto& s) { return !s.done; });
+    const std::string label = started ? "Continue with " + next->title : "Start";
+    plan_ui::drawButton(renderer, PAD + IN, ry, width - 2 * IN, START_H, label.c_str(), true);
+    startBox = {PAD + IN, ry, w - PAD - IN, ry + START_H};
     y += cardH + GAP;
+  } else if (!today.empty()) {
+    constexpr int DONE_H = 72;
+    renderer.drawRoundedRect(PAD, y, width, DONE_H, 2, 16, true);
+    plan_ui::drawCheck(renderer, PAD + 14, y + (DONE_H - 44) / 2, 44);
+    renderer.drawText(UI_12_FONT_ID, PAD + 14 + 44 + 14, y + (DONE_H - bodyH) / 2, "Done for today", true,
+                      EpdFontFamily::BOLD);
+    y += DONE_H + GAP;
   }
 
-  // Continue reading.
-  const int coverW = 52;
-  const int coverH = 72;
-  const int contH = coverH + 24;
-  const bool cardSel = selected == 0;
-  renderer.drawRoundedRect(PAD, y, width, contH, cardSel ? 3 : 2, 16, true);
+  // Continue reading: larger, with a Read button, once the plan is done.
+  const bool bigBook = !open && !bookPath.empty();
+  const int coverW = bigBook ? 132 : 52;
+  const int coverH = bigBook ? 184 : 72;
+  constexpr int READ_H = 60;
+  const int contH = coverH + 24 + (bigBook ? READ_H + 16 : 0);
+  renderer.drawRoundedRect(PAD, y, width, contH, selected == 0 ? 3 : 2, 16, true);
   cardBox = {PAD, y, w - PAD, y + contH};
   const int cx = PAD + 14;
-  const int cy = y + (contH - coverH) / 2;
+  const int cy = y + (bigBook ? 14 : (contH - coverH) / 2);
   if (bookPath.empty()) {
     renderer.drawRoundedRect(cx, cy, coverW, coverH, 2, 6, true);
     renderer.drawIcon(TrainBookIcon, cx + (coverW - SMALL_ICON) / 2, cy + (coverH - SMALL_ICON) / 2, SMALL_ICON);
   } else {
     renderer.fillRoundedRect(cx, cy, coverW, coverH, 6, Color::Black);
-    drawCentered(renderer, UI_12_FONT_ID, cx, cy, coverW, coverH, initials(bookTitle).c_str(), false,
-                 EpdFontFamily::BOLD);
+    drawCentered(renderer, bigBook ? NOTOSANS_18_FONT_ID : UI_12_FONT_ID, cx, cy, coverW, coverH,
+                 initials(bookTitle).c_str(), false, EpdFontFamily::BOLD);
   }
   const int tx = cx + coverW + 14;
   const int tw = w - PAD - 14 - tx;
-  int ty = y + (contH - smallH - bodyH - smallH - (bookPercent >= 0 ? 14 : 4)) / 2;
+  const std::string title = bookPath.empty() ? "No book open yet" : bookTitle;
+  const auto titleLines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), tw, bigBook ? 3 : 1, EpdFontFamily::BOLD);
+  const int textH = smallH + 2 + static_cast<int>(titleLines.size()) * bodyH + 2 + smallH + (bookPercent >= 0 ? 10 : 0);
+  int ty = bigBook ? cy : y + (contH - textH) / 2;
   renderer.drawText(SMALL_FONT_ID, tx, ty, "CONTINUE READING", true, EpdFontFamily::BOLD);
   ty += smallH + 2;
-  const std::string title = bookPath.empty() ? "No book open yet" : bookTitle;
-  renderer.drawText(UI_12_FONT_ID, tx, ty,
-                    renderer.truncatedText(UI_12_FONT_ID, title.c_str(), tw, EpdFontFamily::BOLD).c_str(), true,
-                    EpdFontFamily::BOLD);
-  ty += bodyH + 2;
+  for (const auto& line : titleLines) {
+    renderer.drawText(UI_12_FONT_ID, tx, ty, line.c_str(), true, EpdFontFamily::BOLD);
+    ty += bodyH;
+  }
+  ty += 2;
   std::string sub = bookPath.empty() ? "Open one from Library" : bookAuthor;
   if (bookPercent >= 0) sub += (sub.empty() ? "" : "  ·  ") + std::to_string(bookPercent) + "%";
   renderer.drawText(SMALL_FONT_ID, tx, ty, renderer.truncatedText(SMALL_FONT_ID, sub.c_str(), tw).c_str());
   if (bookPercent >= 0) {
     // Progress bar under the author.
-    const int by = ty + smallH + 4;
+    const int by = bigBook ? cy + coverH - 6 : ty + smallH + 4;
     renderer.fillRoundedRect(tx, by, tw, 6, 3, Color::LightGray);
     renderer.fillRoundedRect(tx, by, std::max(6, tw * bookPercent / 100), 6, 3, Color::Black);
   }
-  y += contH + GAP;
+  if (bigBook) plan_ui::drawButton(renderer, cx, cy + coverH + 14, width - 28, READ_H, "Read", true);
+  y += contH + GAP + 6;
 
-  // Apps: a 2-column grid of tiles that fills the space left under the cards.
-  const int tgap = 10;
-  constexpr int COLS = TILE_COLS;
-  constexpr int ROWS = (TILE_COUNT + COLS - 1) / COLS;
-  const int tileW = (width - (COLS - 1) * tgap) / COLS;
-  const int tileH = std::max(
-      110, std::min(TILE_ICON_MAX_H / ROWS + 40, (h - m.buttonHintsHeight - GAP - y - (ROWS - 1) * tgap) / ROWS));
-  // Largest whole pixel size that fits the tile, so the art stays crisp.
-  const int tileTextH = renderer.getLineHeight(UI_10_FONT_ID);
-  const int labelH = 10 + tileTextH + smallH;
-  const int px = std::max(4, std::min({6, (tileW - 32) / 16, (tileH - labelH - 24) / 16}));
-  const int iconSize = px * 16;
-  const int tileTop = y;
+  // Apps in one row.
+  const int cellW = width / TILE_COUNT;
+  constexpr int TILE = 72;
+  constexpr int ICON_PX = 3;
   for (int i = 0; i < TILE_COUNT; ++i) {
-    const int x = PAD + (i % COLS) * (tileW + tgap);
-    const int top = tileTop + (i / COLS) * (tileH + tgap);
-    const bool sel = selected == i + 1;
-    renderer.drawRoundedRect(x, top, tileW, tileH, sel ? 3 : 2, 14, true);
-    int iy = top + (tileH - iconSize - labelH) / 2;
-    drawPixelIcon(renderer, TILES[i].icon, x + (tileW - iconSize) / 2, iy, px);
-    iy += iconSize + 10;
-    drawCentered(renderer, UI_10_FONT_ID, x, iy, tileW, tileTextH, TILES[i].label, true, EpdFontFamily::BOLD);
-    drawCentered(renderer, SMALL_FONT_ID, x, iy + tileTextH, tileW, smallH, TILES[i].hint, true);
-    tileBoxes[i] = {x, top, x + tileW, top + tileH};
+    const int x = PAD + i * cellW;
+    const int bx = x + (cellW - TILE) / 2;
+    renderer.drawRoundedRect(bx, y, TILE, TILE, selected == i + 1 ? 4 : 2, 16, true);
+    plan_ui::drawPixelIcon(renderer, TILES[i].icon, bx + (TILE - 16 * ICON_PX) / 2, y + (TILE - 16 * ICON_PX) / 2,
+                           ICON_PX);
+    drawCentered(renderer, SMALL_FONT_ID, x, y + TILE + 4, cellW, smallH, TILES[i].label, true, EpdFontFamily::BOLD);
+    tileBoxes[i] = {x, y, x + cellW, y + TILE + 4 + smallH};
   }
 
   // Device drawer.
@@ -532,8 +448,8 @@ void LauncherActivity::render(RenderLock&&) {
     renderer.drawText(SMALL_FONT_ID, left + 18, h - m.buttonHintsHeight - 52 + (52 - smallH) / 2, ver.c_str());
   }
 
-  const auto labels =
-      drawerOpen ? mappedInput.mapLabels("Close", "Open", "Up", "Down") : mappedInput.mapLabels("Menu", "Open", "", "");
+  const auto labels = drawerOpen ? mappedInput.mapLabels("Close", "Open", "Up", "Down")
+                                 : mappedInput.mapLabels("Menu", selected == START ? "Start" : "Open", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer();
 }

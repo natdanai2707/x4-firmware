@@ -15,7 +15,8 @@
 // Up/Left go back. Touch: right half next page, left half previous page.
 class CompoundBriefActivity final : public Activity {
  public:
-  CompoundBriefActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path);
+  CompoundBriefActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string path,
+                        bool planStep = false);
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -46,7 +47,11 @@ class CompoundBriefActivity final : public Activity {
   int footTop() const;  // page footer: arrows, progress, page count
   static constexpr int FOOT_H = 56;
 
+  void nextPage();
+  void noteProgress();
+
   const std::string path;
+  const bool planStep;  // opened from the daily plan: closes after the last page
   CompoundBrief brief;
   std::unique_ptr<StudyFont> thaiFont;
   std::vector<Line> lines;

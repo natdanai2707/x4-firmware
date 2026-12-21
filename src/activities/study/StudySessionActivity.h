@@ -1,19 +1,23 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "activities/Activity.h"
+#include "study/DailyPlan.h"
 #include "study/StudyDeck.h"
 #include "study/StudyFont.h"
 
 // One review session over a StudyDeck: due cards, then new cards. Front, tap
 // to show the back, then grade Again / Good / Easy. Progress is saved after
-// every answer, so leaving midway loses nothing.
+// every answer, so leaving midway loses nothing. As a step of the daily plan it
+// is limited to the step's cards and closes by itself after the last one.
 class StudySessionActivity final : public Activity {
  public:
-  StudySessionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string deckName, std::string title);
+  StudySessionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string deckName, std::string title,
+                       std::optional<DailyPlan::Slot> planSlot = std::nullopt);
   void onEnter() override;
   void onExit() override;
   void loop() override;
@@ -35,7 +39,9 @@ class StudySessionActivity final : public Activity {
   int fontFor(const std::string& text, bool front) const;
 
   std::unique_ptr<StudyDeck> deck;
+  const std::string deckName;
   const std::string title;
+  const std::optional<DailyPlan::Slot> planSlot;
   Phase phase = Phase::Front;
   srs::Day today = 0;
   std::vector<uint16_t> queue;  // card indexes; Again re-appends

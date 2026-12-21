@@ -218,6 +218,9 @@ bool StudyDeck::summary(const std::string& name, Summary& out) {
   }
   const int fresh = learnedNew + static_cast<int>(cards - stored);
   const srs::SessionLimits limits;
+  out.due = out.reviews;
+  out.unseen = fresh;
+  out.newToday = newToday;
   out.reviews = std::min<int>(out.reviews, limits.maxReviews);
   out.fresh = std::max(0, std::min<int>(fresh, limits.newPerDay - newToday));
   return true;

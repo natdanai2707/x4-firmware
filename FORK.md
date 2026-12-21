@@ -139,13 +139,33 @@ works for English books, and it lets the menus and Compound briefs show Thai.
 
 ## Home
 
-Home shows the clock, a Today card (IELTS and Chinese cards due, today's
-Compound brief; struck through when done), a Continue reading card and app
-tiles (Compound, IELTS, Chinese). A
-row or tile opens its app. The menu button, a swipe in from the right edge,
-or Back open the device menu; its Sleep now button sleeps without the side button: Browse Files, Library, File
-Transfer (USB, WiFi), Settings. `src/activities/home/LauncherActivity.*`
+Home shows the date and time, this week's days, the Today card, a Continue
+reading card and one row of apps. The menu button, a swipe in from the right
+edge, or Back open the device menu: Browse Files, Library, File Transfer (USB,
+WiFi), Settings, and Sleep now. `src/activities/home/LauncherActivity.*`
 replaces the list home; `HomeActivity` is no longer used.
+
+### Daily plan
+
+The Today card is one plan of about 15 minutes with a single Start button:
+
+1. Chinese: up to 12 cards.
+2. Phrases: up to 12 cards. Once every phrase has been introduced, this step
+   becomes IELTS.
+3. Compound: one brief, read to its last page. The newest unread idea comes
+   first. Without today's brief the step opens Compound, syncs, and goes on to
+   the brief. If the feed has nothing new, the step counts as done.
+
+Due reviews come first; new cards (at most 5 a day) only fill the room left
+under 12, so a backlog stops new cards. `TodayActivity` runs the steps with a
+short screen between them. Tapping a row starts with that step. Leaving midway
+keeps the cards already answered. A day with every step done counts for the
+week (goal: 4 days). When the plan is done the card shrinks to one line and the
+book gets the space. The app tiles still open full sessions (100 reviews, 10
+new).
+
+Rules: `src/study/DailyPlanCore.*` (host tests in `test/daily_plan`). State:
+`/.crosspoint/today.txt`, written by `src/study/DailyPlan.*` after every card.
 
 ## Compound
 
@@ -179,7 +199,7 @@ here is a copy of the feed repo's builder. The feed keeps the newest 30 briefs.
 - `src/study/`, `src/activities/study/`: Study hub, SRS scheduler, deck store, study fonts, session screen, Compound sync.
 - `lib/Utf8/Utf8.h`, `lib/EpdFont/`, `lib/GfxRenderer/GfxRenderer.cpp`: Thai marks.
 - `lib/Epub/Epub/ThaiSegmenter.*`, `ThaiDictionaryStore.*`, `ParsedText.cpp`, `Section.cpp` (cache v74): Thai line breaking.
-- `src/activities/home/LauncherActivity.*`, `ActivityManager.cpp`: app-style Home with a right-edge device menu.
+- `src/activities/home/LauncherActivity.*`, `src/components/PlanUi.*`, `ActivityManager.cpp`: app-style Home with the daily plan and a right-edge device menu.
 - `lib/LibraryIndex/LibraryBuilder.cpp`: the `study` folder is not scanned for books.
 - `platformio.ini`: added `simulator`, `simulator_x4_pro`, `simulator_x4_pro_mac` envs;
   libraries pulled from GitHub instead of the PlatformIO registry.

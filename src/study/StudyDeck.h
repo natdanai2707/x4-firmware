@@ -50,6 +50,10 @@ class StudyDeck {
   struct Summary {
     int reviews = 0;
     int fresh = 0;
+    // Without the session limits, for the daily plan.
+    int due = 0;
+    int unseen = 0;
+    int newToday = 0;
   };
   static bool summary(const std::string& name, Summary& out);
 

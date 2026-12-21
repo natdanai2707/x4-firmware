@@ -182,8 +182,8 @@ void CompoundActivity::migrateLegacy() {
   if (!Storage.removeDir(LEGACY_DIR)) LOG_ERR("COMPOUND", "Could not remove %s", LEGACY_DIR);
 }
 
-CompoundActivity::CompoundActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : Activity("Compound", renderer, mappedInput) {}
+CompoundActivity::CompoundActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const bool planStep)
+    : Activity("Compound", renderer, mappedInput), planStep(planStep) {}
 
 void CompoundActivity::onEnter() {
   Activity::onEnter();
@@ -829,6 +829,10 @@ void CompoundActivity::runSync() {
       syncStatus = added == 0 ? "Up to date" : std::to_string(added) + " updated";
     }
     layoutWords();
+  }
+  if (planStep && indexOk) {
+    finish();
+    return;
   }
   requestUpdate();
 }
